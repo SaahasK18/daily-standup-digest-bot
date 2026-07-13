@@ -10,6 +10,7 @@ from db import (
     get_active_members,
     get_or_create_today_run,
     init_db,
+    save_response,
 )
 
 
@@ -107,6 +108,34 @@ def handle_start_standup(ack, respond):
         )
 
     respond(response_text)
+
+
+@app.event("message")
+def handle_dm_reply(event, say):
+    """
+    Capture direct message replies as standup responses.
+    """
+    if event.get("channel_type") != "im":
+        return
+
+    if event.get("bot_id"):
+        return
+
+    if event.get("subtype"):
+        return
+
+    slack_user_id = event.get("user")
+    raw_text = event.get("text", "").strip()
+
+    if not slack_user_id or not raw_text:
+        return
+
+    run_id = get_or_create_today_run()
+    save_response(run_id, slack_user_id, raw_text)
+
+    say("✅ Thanks! Your test standup update was saved.")
+
+    print(f"Saved standup reply from {slack_user_id} for run {run_id}.")
 
 
 if __name__ == "__main__":
