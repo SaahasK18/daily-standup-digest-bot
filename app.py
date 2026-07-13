@@ -14,6 +14,7 @@ from db import (
     get_or_create_today_run,
     init_db,
     mark_followup_sent,
+    reset_today_standup,
     save_response,
 )
 from scheduler import (
@@ -407,6 +408,49 @@ def handle_schedule_status(ack, respond):
         f"• Digest time: `{config['digest_time']}`\n"
         f"• Timezone: `{config['timezone']}`\n"
         "_Weekdays only (Mon–Fri)._"
+    )
+
+
+_TEST_RESET_TRUTHY = {"true", "1", "yes", "on"}
+
+
+def _test_reset_enabled() -> bool:
+    """
+    Return True when ``ALLOW_TEST_RESET`` is set to a truthy value.
+    Guards the local synthetic reset command from being invoked in
+    non-test environments.
+    """
+    raw = os.getenv("ALLOW_TEST_RESET", "").strip().lower()
+    return raw in _TEST_RESET_TRUTHY
+
+
+@app.command("/reset-test-standup")
+def handle_reset_test_standup(ack, respond):
+    """
+    LOCAL SYNTHETIC TESTING ONLY.
+
+    Delete today's standup run and its responses so the daily flow
+    can be re-exercised against sample data. Team members are
+    preserved. Guarded by the ``ALLOW_TEST_RESET`` environment
+    variable so this cannot be triggered by accident.
+    """
+    ack()
+
+    if not _test_reset_enabled():
+        respond("⛔ Test reset is disabled.")
+        return
+
+    result = reset_today_standup()
+    print(
+        "[reset] reset_today_standup: "
+        f"reset={result['reset']} "
+        f"deleted_responses={result['deleted_responses']} "
+        f"deleted_runs={result['deleted_runs']}"
+    )
+
+    respond(
+        "✅ Today's synthetic standup data was reset. "
+        "Team members were preserved."
     )
 
 

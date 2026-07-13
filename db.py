@@ -149,6 +149,60 @@ def mark_followup_sent(run_id, slack_user_id):
     conn.close()
 
 
+def reset_today_standup() -> dict:
+    """
+    LOCAL SYNTHETIC TESTING ONLY.
+
+    Delete today's standup run and all of its response rows so the
+    daily flow can be exercised repeatedly against sample data.
+    Team members are intentionally preserved.
+
+    Returns a dict describing what was deleted, e.g.
+    ``{"reset": True, "deleted_responses": 3, "deleted_runs": 1}``.
+    """
+    today = str(date.today())
+    conn = connect()
+    try:
+        cur = conn.cursor()
+
+        cur.execute(
+            "SELECT id FROM standup_runs WHERE run_date = ?",
+            (today,),
+        )
+        row = cur.fetchone()
+
+        if row is None:
+            return {
+                "reset": False,
+                "deleted_responses": 0,
+                "deleted_runs": 0,
+            }
+
+        run_id = row[0]
+
+        cur.execute(
+            "DELETE FROM responses WHERE run_id = ?",
+            (run_id,),
+        )
+        deleted_responses = cur.rowcount
+
+        cur.execute(
+            "DELETE FROM standup_runs WHERE id = ?",
+            (run_id,),
+        )
+        deleted_runs = cur.rowcount
+
+        conn.commit()
+
+        return {
+            "reset": True,
+            "deleted_responses": deleted_responses,
+            "deleted_runs": deleted_runs,
+        }
+    finally:
+        conn.close()
+
+
 def get_all_responses(run_id):
     conn = connect()
     cur = conn.cursor()
