@@ -4,10 +4,12 @@ from dotenv import load_dotenv
 from slack_bolt import App
 from slack_bolt.adapter.socket_mode import SocketModeHandler
 
+from agent import build_digest
 from db import (
     add_member,
     create_pending_response,
     get_active_members,
+    get_all_responses,
     get_nonresponders,
     get_or_create_today_run,
     init_db,
@@ -20,6 +22,7 @@ load_dotenv()
 
 bot_token = os.getenv("SLACK_BOT_TOKEN")
 app_token = os.getenv("SLACK_APP_TOKEN")
+team_channel_id = os.getenv("TEAM_CHANNEL_ID")
 
 if not bot_token:
     raise RuntimeError("SLACK_BOT_TOKEN is missing from .env")
@@ -203,6 +206,72 @@ def handle_send_standup_followups(ack, respond):
         )
 
     respond(response_text)
+
+
+def post_digest() -> dict:
+    """
+    Build today's AI-assisted standup digest and post it to the
+    configured team channel.
+
+    Returns a dictionary describing whether the post succeeded, which
+    channel it went to, and any error message. All Slack and model
+    errors are caught so the bot process does not crash.
+    """
+    if not team_channel_id:
+        return {
+            "ok": False,
+            "channel": None,
+            "error": "TEAM_CHANNEL_ID is not configured.",
+        }
+
+    try:
+        run_id = get_or_create_today_run()
+        rows = get_all_responses(run_id)
+        digest_text = build_digest(rows)
+
+        app.client.chat_postMessage(
+            channel=team_channel_id,
+            text=digest_text,
+        )
+
+        return {
+            "ok": True,
+            "channel": team_channel_id,
+            "error": None,
+        }
+
+    except Exception as error:
+        print(f"post_digest failed: {error}")
+        return {
+            "ok": False,
+            "channel": team_channel_id,
+            "error": str(error),
+        }
+
+
+@app.command("/post-standup-digest")
+def handle_post_standup_digest(ack, respond):
+    """
+    Build and post today's standup digest to the team channel.
+    """
+    ack()
+
+    result = post_digest()
+
+    if result["ok"]:
+        respond("✅ Posted today's standup digest.")
+        return
+
+    if not team_channel_id:
+        respond(
+            "⚠️ Could not post digest: TEAM_CHANNEL_ID is not set."
+        )
+        return
+
+    respond(
+        "⚠️ Could not post today's standup digest. "
+        "Check the server logs for details."
+    )
 
 
 if __name__ == "__main__":
