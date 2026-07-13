@@ -4,12 +4,8 @@ from dotenv import load_dotenv
 from slack_bolt import App
 from slack_bolt.adapter.socket_mode import SocketModeHandler
 
-from agent import build_digest
 from db import (
     add_member,
-    create_pending_response,
-    get_active_members,
-    get_all_responses,
     get_nonresponders,
     get_or_create_today_run,
     init_db,
@@ -21,6 +17,11 @@ from scheduler import (
     create_scheduler,
     get_schedule_config,
     scheduler_enabled,
+)
+from standup_service import (
+    create_standup_run,
+    create_today_digest,
+    get_team_members,
 )
 
 
@@ -59,29 +60,31 @@ def handle_join_standup(ack, command, respond):
 
 def start_standup() -> dict:
     """
-    Create today's standup run and DM every active test member.
+    Create today's standup run (via the shared service) and DM every
+    active test member.
 
     Returns a dictionary with the number of successful DMs, any failed
     member names, and optional error information. Safe to call both
     from Slack command handlers and from the scheduler.
     """
-    run_id = get_or_create_today_run()
-    members = get_active_members()
+    run_info = create_standup_run()
+    members = get_team_members()["members"]
 
     if not members:
         return {
             "sent": 0,
             "failed": [],
             "error": "no_members",
+            "run_id": run_info.get("run_id"),
         }
 
     successful_messages = 0
     failed_messages: list[str] = []
 
-    for slack_user_id, name in members:
+    for member in members:
+        slack_user_id = member["slack_user_id"]
+        name = member["name"]
         try:
-            create_pending_response(run_id, slack_user_id)
-
             dm_result = app.client.conversations_open(
                 users=[slack_user_id]
             )
@@ -112,6 +115,7 @@ def start_standup() -> dict:
         "sent": successful_messages,
         "failed": failed_messages,
         "error": None,
+        "run_id": run_info.get("run_id"),
     }
 
 
@@ -269,8 +273,8 @@ def handle_send_standup_followups(ack, respond):
 
 def post_digest() -> dict:
     """
-    Build today's AI-assisted standup digest and post it to the
-    configured team channel.
+    Build today's AI-assisted standup digest via the shared service
+    and post it to the configured team channel.
 
     Returns a dictionary describing whether the post succeeded, which
     channel it went to, and any error message. All Slack and model
@@ -284,13 +288,17 @@ def post_digest() -> dict:
         }
 
     try:
-        run_id = get_or_create_today_run()
-        rows = get_all_responses(run_id)
-        digest_text = build_digest(rows)
+        digest_result = create_today_digest()
+        if not digest_result["ok"]:
+            return {
+                "ok": False,
+                "channel": team_channel_id,
+                "error": digest_result.get("error", "digest_failed"),
+            }
 
         app.client.chat_postMessage(
             channel=team_channel_id,
-            text=digest_text,
+            text=digest_result["digest"],
         )
 
         return {
