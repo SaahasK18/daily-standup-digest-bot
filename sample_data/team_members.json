@@ -1,0 +1,5 @@
+[
+    { "name": "Saahas", "slack_user_id": "SAMPLE_U01" },
+    { "name": "Maya", "slack_user_id": "SAMPLE_U02" },
+    { "name": "Arjun", "slack_user_id": "SAMPLE_U03" }
+  ]
