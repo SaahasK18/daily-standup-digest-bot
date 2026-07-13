@@ -1,0 +1,6 @@
+.env
+standup.db
+*.db
+venv/
+__pycache__/
+.DS_Store
