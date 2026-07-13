@@ -8,8 +8,10 @@ from db import (
     add_member,
     create_pending_response,
     get_active_members,
+    get_nonresponders,
     get_or_create_today_run,
     init_db,
+    mark_followup_sent,
     save_response,
 )
 
@@ -136,6 +138,71 @@ def handle_dm_reply(event, say):
     say("✅ Thanks! Your test standup update was saved.")
 
     print(f"Saved standup reply from {slack_user_id} for run {run_id}.")
+
+
+def send_followups():
+    """
+    Send a single follow-up DM to every active team member who has not
+    yet replied to today's standup and has not already been reminded.
+
+    Returns a dict with the number of reminders sent and the names of
+    any members we failed to message.
+    """
+    run_id = get_or_create_today_run()
+    nonresponders = get_nonresponders(run_id)
+
+    sent_count = 0
+    failed_names = []
+
+    for slack_user_id, name in nonresponders:
+        try:
+            dm_result = app.client.conversations_open(
+                users=[slack_user_id]
+            )
+            dm_channel_id = dm_result["channel"]["id"]
+
+            app.client.chat_postMessage(
+                channel=dm_channel_id,
+                text=(
+                    f"Quick reminder, {name} 👋 "
+                    "Please send your test standup update "
+                    "when you get a chance."
+                ),
+            )
+
+            mark_followup_sent(run_id, slack_user_id)
+            sent_count += 1
+
+        except Exception as error:
+            print(
+                f"Could not send follow-up to {name} "
+                f"({slack_user_id}): {error}"
+            )
+            failed_names.append(name)
+
+    return {"sent": sent_count, "failed": failed_names}
+
+
+@app.command("/send-standup-followups")
+def handle_send_standup_followups(ack, respond):
+    """
+    Send one follow-up reminder to every nonresponder for today's run.
+    """
+    ack()
+
+    result = send_followups()
+
+    response_text = (
+        f"✅ Sent {result['sent']} follow-up reminder(s)."
+    )
+
+    if result["failed"]:
+        response_text += (
+            "\n⚠️ Could not message: "
+            + ", ".join(result["failed"])
+        )
+
+    respond(response_text)
 
 
 if __name__ == "__main__":

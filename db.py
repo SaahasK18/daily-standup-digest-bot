@@ -112,13 +112,20 @@ def save_response(run_id, slack_user_id, raw_text):
 
 
 def get_nonresponders(run_id):
+    """
+    Return active team members who have not replied to the given run
+    and have not yet received a follow-up reminder.
+    """
     conn = connect()
     cur = conn.cursor()
     cur.execute("""
         SELECT tm.slack_user_id, tm.name
         FROM team_members tm
         JOIN responses r ON tm.slack_user_id = r.slack_user_id
-        WHERE r.run_id = ? AND r.raw_text IS NULL
+        WHERE r.run_id = ?
+          AND r.raw_text IS NULL
+          AND r.followup_sent = 0
+          AND tm.active = 1
     """, (run_id,))
     rows = cur.fetchall()
     conn.close()
