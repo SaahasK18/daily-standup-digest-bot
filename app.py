@@ -16,6 +16,11 @@ from db import (
     mark_followup_sent,
     save_response,
 )
+from scheduler import (
+    create_scheduler,
+    get_schedule_config,
+    scheduler_enabled,
+)
 
 
 load_dotenv()
@@ -51,25 +56,26 @@ def handle_join_standup(ack, command, respond):
     )
 
 
-@app.command("/start-standup")
-def handle_start_standup(ack, respond):
+def start_standup() -> dict:
     """
     Create today's standup run and DM every active test member.
-    """
-    ack()
 
+    Returns a dictionary with the number of successful DMs, any failed
+    member names, and optional error information. Safe to call both
+    from Slack command handlers and from the scheduler.
+    """
     run_id = get_or_create_today_run()
     members = get_active_members()
 
     if not members:
-        respond(
-            "No test members are registered yet. "
-            "Run `/join-standup` first."
-        )
-        return
+        return {
+            "sent": 0,
+            "failed": [],
+            "error": "no_members",
+        }
 
     successful_messages = 0
-    failed_messages = []
+    failed_messages: list[str] = []
 
     for slack_user_id, name in members:
         try:
@@ -101,15 +107,38 @@ def handle_start_standup(ack, respond):
             )
             failed_messages.append(name)
 
+    return {
+        "sent": successful_messages,
+        "failed": failed_messages,
+        "error": None,
+    }
+
+
+@app.command("/start-standup")
+def handle_start_standup(ack, respond):
+    """
+    Slash-command wrapper around ``start_standup``.
+    """
+    ack()
+
+    result = start_standup()
+
+    if result.get("error") == "no_members":
+        respond(
+            "No test members are registered yet. "
+            "Run `/join-standup` first."
+        )
+        return
+
     response_text = (
         f"✅ Started today's test standup and sent "
-        f"{successful_messages} DM(s)."
+        f"{result['sent']} DM(s)."
     )
 
-    if failed_messages:
+    if result["failed"]:
         response_text += (
             "\n⚠️ Could not message: "
-            + ", ".join(failed_messages)
+            + ", ".join(result["failed"])
         )
 
     respond(response_text)
@@ -274,9 +303,105 @@ def handle_post_standup_digest(ack, respond):
     )
 
 
+def scheduled_start_standup() -> None:
+    """
+    Scheduler-safe wrapper for :func:`start_standup`.
+    """
+    try:
+        result = start_standup()
+        print(
+            "[scheduler] start_standup: "
+            f"sent={result['sent']} "
+            f"failed={len(result['failed'])} "
+            f"error={result.get('error')}"
+        )
+    except Exception as error:
+        print(f"[scheduler] start_standup crashed: {error}")
+
+
+def scheduled_send_followups() -> None:
+    """
+    Scheduler-safe wrapper for :func:`send_followups`.
+    """
+    try:
+        result = send_followups()
+        print(
+            "[scheduler] send_followups: "
+            f"sent={result['sent']} "
+            f"failed={len(result['failed'])}"
+        )
+    except Exception as error:
+        print(f"[scheduler] send_followups crashed: {error}")
+
+
+def scheduled_post_digest() -> None:
+    """
+    Scheduler-safe wrapper for :func:`post_digest`.
+    """
+    try:
+        result = post_digest()
+        if result["ok"]:
+            print("[scheduler] post_digest: ok")
+        else:
+            print(
+                "[scheduler] post_digest failed: "
+                f"{result.get('error')}"
+            )
+    except Exception as error:
+        print(f"[scheduler] post_digest crashed: {error}")
+
+
+@app.command("/schedule-status")
+def handle_schedule_status(ack, respond):
+    """
+    Report whether automatic scheduling is enabled and show the
+    configured job times and timezone. Never reveals secrets.
+    """
+    ack()
+
+    config = get_schedule_config()
+    enabled = scheduler_enabled()
+    status_word = "enabled" if enabled else "disabled"
+
+    respond(
+        f"*Automatic scheduling: {status_word}*\n"
+        f"• Standup time: `{config['standup_time']}`\n"
+        f"• Follow-up time: `{config['followup_time']}`\n"
+        f"• Digest time: `{config['digest_time']}`\n"
+        f"• Timezone: `{config['timezone']}`\n"
+        "_Weekdays only (Mon–Fri)._"
+    )
+
+
 if __name__ == "__main__":
     init_db()
 
+    scheduler = None
+
+    if scheduler_enabled():
+        config = get_schedule_config()
+        scheduler = create_scheduler(
+            scheduled_start_standup,
+            scheduled_send_followups,
+            scheduled_post_digest,
+        )
+        scheduler.start()
+        print("⏰ Automatic scheduling is ENABLED (Mon–Fri).")
+        print(f"   Timezone: {config['timezone']}")
+        print(f"   Standup:    {config['standup_time']}")
+        print(f"   Follow-up:  {config['followup_time']}")
+        print(f"   Digest:     {config['digest_time']}")
+    else:
+        print(
+            "⏰ Automatic scheduling is DISABLED. "
+            "Set ENABLE_SCHEDULER=true to turn it on."
+        )
+
     print("⚡ Daily Standup Digest Bot is connecting to Slack...")
 
-    SocketModeHandler(app, app_token).start()
+    try:
+        SocketModeHandler(app, app_token).start()
+    finally:
+        if scheduler is not None:
+            scheduler.shutdown(wait=False)
+            print("⏰ Scheduler shut down cleanly.")
