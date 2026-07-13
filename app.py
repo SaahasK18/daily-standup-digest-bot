@@ -180,18 +180,34 @@ def send_followups():
     Returns a dict with the number of reminders sent and the names of
     any members we failed to message.
     """
+    print("[debug][followups] send_followups() invoked")
+
     run_id = get_or_create_today_run()
+    print(f"[debug][followups] today's run_id={run_id}")
+
     nonresponders = get_nonresponders(run_id)
+    print(
+        f"[debug][followups] nonresponders count={len(nonresponders)} "
+        f"payload={nonresponders}"
+    )
 
     sent_count = 0
     failed_names = []
 
     for slack_user_id, name in nonresponders:
+        print(
+            f"[debug][followups] attempting conversations_open for "
+            f"user={slack_user_id} name={name}"
+        )
         try:
             dm_result = app.client.conversations_open(
                 users=[slack_user_id]
             )
             dm_channel_id = dm_result["channel"]["id"]
+            print(
+                f"[debug][followups] conversations_open ok for "
+                f"user={slack_user_id} channel={dm_channel_id}"
+            )
 
             app.client.chat_postMessage(
                 channel=dm_channel_id,
@@ -201,17 +217,30 @@ def send_followups():
                     "when you get a chance."
                 ),
             )
+            print(
+                f"[debug][followups] chat_postMessage ok for "
+                f"user={slack_user_id}"
+            )
 
             mark_followup_sent(run_id, slack_user_id)
             sent_count += 1
+            print(
+                f"[debug][followups] mark_followup_sent ok for "
+                f"user={slack_user_id} (running sent_count={sent_count})"
+            )
 
         except Exception as error:
             print(
-                f"Could not send follow-up to {name} "
-                f"({slack_user_id}): {error}"
+                f"[debug][followups] EXCEPTION for user={slack_user_id} "
+                f"name={name} type={type(error).__name__} message={error!r}"
             )
             failed_names.append(name)
 
+    print(
+        f"[debug][followups] send_followups done: "
+        f"sent={sent_count} failed={len(failed_names)} "
+        f"failed_names={failed_names}"
+    )
     return {"sent": sent_count, "failed": failed_names}
 
 
@@ -323,6 +352,7 @@ def scheduled_send_followups() -> None:
     """
     Scheduler-safe wrapper for :func:`send_followups`.
     """
+    print("[debug][scheduler] scheduled_send_followups job STARTED")
     try:
         result = send_followups()
         print(
@@ -330,8 +360,15 @@ def scheduled_send_followups() -> None:
             f"sent={result['sent']} "
             f"failed={len(result['failed'])}"
         )
+        print(
+            "[debug][scheduler] scheduled_send_followups job FINISHED "
+            f"sent={result['sent']}"
+        )
     except Exception as error:
-        print(f"[scheduler] send_followups crashed: {error}")
+        print(
+            "[debug][scheduler] scheduled_send_followups CRASHED "
+            f"type={type(error).__name__} message={error!r}"
+        )
 
 
 def scheduled_post_digest() -> None:

@@ -116,6 +116,7 @@ def get_nonresponders(run_id):
     Return active team members who have not replied to the given run
     and have not yet received a follow-up reminder.
     """
+    print(f"[debug][db] get_nonresponders(run_id={run_id}) called")
     conn = connect()
     cur = conn.cursor()
     cur.execute("""
@@ -129,6 +130,10 @@ def get_nonresponders(run_id):
     """, (run_id,))
     rows = cur.fetchall()
     conn.close()
+    print(
+        f"[debug][db] get_nonresponders returned {len(rows)} row(s): "
+        f"{[uid for uid, _ in rows]}"
+    )
     return rows
 
 
