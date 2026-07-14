@@ -1,11 +1,24 @@
+import os
 import sqlite3
 from datetime import date, datetime
 
 DB_NAME = "standup.db"
 
 
+def _db_path() -> str:
+    """
+    Return the SQLite path to use for this call.
+
+    Honors the ``STANDUP_DB_PATH`` environment variable so tests
+    (and other tools) can point the app at a temporary database
+    without mutating production data. Defaults to ``standup.db``.
+    """
+    override = os.getenv("STANDUP_DB_PATH", "").strip()
+    return override or DB_NAME
+
+
 def connect():
-    return sqlite3.connect(DB_NAME)
+    return sqlite3.connect(_db_path())
 
 
 def init_db():
