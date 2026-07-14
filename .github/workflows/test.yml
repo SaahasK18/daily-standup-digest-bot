@@ -51,10 +51,10 @@ jobs:
           # only guarantee that any accidental import-time reads see
           # obviously-fake values rather than picking up runner secrets.
           # No real Slack or OpenRouter credentials are ever supplied.
-          SLACK_BOT_TOKEN: "xoxb-test-not-a-real-token"
-          SLACK_APP_TOKEN: "xapp-test-not-a-real-token"
-          TEAM_CHANNEL_ID: "C000TESTCHANNEL"
-          OPENROUTER_API_KEY: "test-not-a-real-key"
+          SLACK_BOT_TOKEN: "ci-dummy-slack-bot-token"
+          SLACK_APP_TOKEN: "ci-dummy-slack-app-token"
+          TEAM_CHANNEL_ID: "ci-dummy-team-channel"
+          OPENROUTER_API_KEY: "ci-dummy-openrouter-key"
           OPENROUTER_MODEL: "openrouter/free"
           ENABLE_SCHEDULER: "false"
           ALLOW_TEST_RESET: "false"
