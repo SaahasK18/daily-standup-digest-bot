@@ -30,6 +30,8 @@ A synthetic-data-only standup bot that:
 | `mcp_server.py` | MCP server exposing tools, a resource, and a prompt. |
 | `test_schedule.py` | Local synthetic test harness for the scheduler. |
 | `test_mcp_tools.py` | Local synthetic test harness for the service / MCP tools. |
+| `test_mcp_client.py` | Local Streamable-HTTP connectivity test for the MCP server. |
+| `mcp_agent.py` | OpenRouter-powered agent that dynamically uses MCP tools. |
 | `skills/*.md` | Markdown instruction files loaded by the agent and by MCP. |
 | `sample_data/*.json` | Synthetic team members and sample replies. |
 
@@ -156,6 +158,56 @@ synthetic data.
 
 ---
 
+## MCP agent
+
+`mcp_agent.py` is an OpenRouter-powered client that plans MCP tool
+calls on your behalf:
+
+- The **MCP server** (`mcp_server.py`) exposes the standup capabilities
+  as standardized, well-typed MCP tools.
+- The **MCP agent** (`mcp_agent.py`) connects to that server, calls
+  `list_tools()`, and converts every tool it finds into an
+  OpenAI-compatible tool schema **dynamically** — nothing is
+  hardcoded.
+- **OpenRouter** (the same free `OPENROUTER_MODEL` already configured
+  in `.env`) receives the user request plus those tool schemas and
+  chooses which tool(s) to call and with what arguments.
+- The agent **executes the chosen tool via `session.call_tool(...)`**,
+  feeds the result back into the conversation, and asks the model
+  for a final natural-language answer. Up to five tool-call rounds
+  are supported.
+- **MCP tools do not send Slack messages.** The agent will never
+  DM a user or post to a channel; the closest it can do is call
+  `generate_standup_digest` to build the digest string.
+
+The MCP server URL is read from `MCP_SERVER_URL` (defaults to
+`http://localhost:8000/mcp`).
+
+### Try it end to end
+
+Terminal 1 — start the MCP server:
+
+```bash
+python3 mcp_server.py
+```
+
+Terminal 2 — sanity-check connectivity and list tools:
+
+```bash
+python3 test_mcp_client.py
+```
+
+Terminal 2 — ask the agent something in plain English:
+
+```bash
+python3 mcp_agent.py "List the synthetic standup team."
+```
+
+If you omit the argument, the agent prompts `Enter an agent request:`
+interactively.
+
+---
+
 ## Slack commands (unchanged)
 
 | Command | Behavior |
@@ -178,5 +230,5 @@ in `.env` (defaults to disabled) and driven by `STANDUP_TIME`,
 After making changes, verify every module compiles:
 
 ```bash
-python3 -m py_compile app.py db.py agent.py scheduler.py standup_service.py mcp_server.py test_mcp_tools.py
+python3 -m py_compile app.py db.py agent.py scheduler.py standup_service.py mcp_server.py test_mcp_tools.py test_mcp_client.py mcp_agent.py
 ```

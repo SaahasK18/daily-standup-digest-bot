@@ -23,15 +23,20 @@ Notes:
 """
 
 import asyncio
+import os
 import sys
 
+from dotenv import load_dotenv
 from mcp import ClientSession
 from mcp.client.streamable_http import (
     streamablehttp_client as streamable_http_client,
 )
 
 
-MCP_URL = "http://localhost:8000/mcp"
+load_dotenv()
+
+DEFAULT_MCP_URL = "http://localhost:8000/mcp"
+MCP_URL = os.getenv("MCP_SERVER_URL", DEFAULT_MCP_URL)
 
 
 def _format_tool_result(result: object) -> str:
